@@ -2,7 +2,7 @@
 //
 // 「さぼてんきけい」の、追加パックの プログラムです。
 // かたむけて あそぶ ゲームが、3つ。ひとつの プログラムに、入っています。
-//   ① めいろボール … ボードを かたむけて、ボールを ゴールまで ころがす
+//   ① あつめボール … ボードを かたむけて ボールを ころがし、ちらばった アイテムを ぜんぶ あつめる
 //   ② すいへいき   … ボードが どれだけ かたむいているか、見える。まっすぐ（すいへい）で、さぼてんきくんが よろこぶ
 //   ③ ブロックくずし … かたむけて パドルを うごかし、ボールを うちかえして ブロックを くずす
 // ワイヤーは いりません。さいしょの 画面で、あそぶものを えらびます。
@@ -25,8 +25,8 @@
 //
 // つかいかた:
 //   【さいしょの 画面】ボードを うえ・した（手前・おく）に かたむけて、あそぶものを えらびます。ボードを ふると けってい。
-//   【めいろボール】かたむけて、ボールを ゴール（四角）まで。まるい あなに おちると、はじめに もどります。
-//                   ゴールすると、タイムが 出ます。ふると、さいしょの 画面に もどります。（めいろは 3つ。つぎの めいろに すすみます）
+//   【あつめボール】かたむけて、ボールを ころがし、ちらばった ひし形の アイテムを ぜんぶ あつめます。
+//                   ぜんぶ あつめると、タイムが 出ます。アイテムの 場所は、あそぶたびに かわります。ふると、さいしょの 画面に もどります。
 //   【すいへいき】  まんなかの まるに、小さい まるが 入ると、すいへい。ふると、さいしょの 画面に もどります。
 //   【ブロックくずし】かたむけて、パドルを うごかし、ボールを うちかえす。ぜんぶ くずすと クリア。ボールは 3こ。
 //                   おわったら、ふると さいしょの 画面に もどります。
@@ -50,19 +50,22 @@ const float TILT_MAX = 0.45;              // これだけ かたむけると、�
 const float SHAKE_G = 0.8;                // ふったと みなす つよさ。反応しすぎる ときは 大きく、反応しない ときは 小さく
 const unsigned long ANIME_MS = 500;       // さぼてんきくんの 絵の きりかえの間かく（ミリ秒）。50より小さくしないでね
 
-// ---- ② めいろボール ----
-const float MAZE_ACC = 300.0f;            // かたむけた ときの ころがりやすさ。大きいと はやく ころがる
-const float MAZE_MAX_SPEED = 80.0f;       // ボールの いちばん はやい はやさ
+// ---- ② あつめボール ----
+const int ITEM_COUNT = 10;                // ちらばる アイテムの かず（1〜20）
+const float ROLL_ACC = 300.0f;            // かたむけた ときの ころがりやすさ。大きいと はやく ころがる
+const float ROLL_MAX_SPEED = 90.0f;       // ボールの いちばん はやい はやさ
+const float ROLL_BOUNCE = 0.5f;           // かべに ぶつかった ときの はねかえり（0〜1。大きいと よく はねる）
+const int PICK_RADIUS = 6;                // アイテムに これだけ ちかづくと あつめられる（ドット）。大きいと かんたん
 
 // ---- ③ すいへいき ----
 const float LEVEL_OK_DEG = 3.0f;          // この 角度（ど）より 小さいと「すいへい」
 
 // ---- ④ ブロックくずし ----
-const int LIVES = 3;                      // ボールの かず
-const int PADDLE_W = 22;                  // パドルの 長さ（ドット）。大きいと かんたん
-const float BALL_SPEED = 62.0f;           // ボールの はやさ（1びょうに すすむ ドット）。大きいと むずかしい
-const float BALL_SPEED_UP = 1.2f;         // ブロックを くずすたびに、ふえる はやさ
-const float BALL_SPEED_MAX = 105.0f;      // はやさの じょうげん
+const int LIVES = 5;                      // ボールの かず
+const int PADDLE_W = 28;                  // パドルの 長さ（ドット）。大きいと かんたん
+const float BALL_SPEED = 38.0f;           // ボールの はやさ（1びょうに すすむ ドット）。大きいと むずかしい
+const float BALL_SPEED_UP = 0.5f;         // ブロックを くずすたびに、ふえる はやさ
+const float BALL_SPEED_MAX = 65.0f;       // はやさの じょうげん
 
 // ---- ⑤ 0と1で 絵をかえてみよう ----
 // 1 が「光るドット」、0 が「光らないドット」です。1行に16こ、16行あります。
@@ -359,7 +362,7 @@ void drawMarkFrame(const char *const a[], const char *const b[], int x, int y, i
 
 // ---- 全体の 状態 ----
 const int MODE_MENU = 0;
-const int MODE_MAZE = 1;
+const int MODE_COLLECT = 1;
 const int MODE_LEVEL = 2;
 const int MODE_BLOCK = 3;
 int mode = MODE_MENU;
@@ -377,95 +380,61 @@ unsigned long lastMs = 0;        // 前の ようすを 見た とき
 void enterMode(int m, unsigned long now);
 
 // =====================================================================
-//  ① めいろボール
+//  ① あつめボール
 // =====================================================================
-// 画面を 16 × 8 マスに わけます（1マス 8ドット）。
-// #: かべ   .: みち   S: スタート   G: ゴール（四角）   o: あな（おちると スタートに もどる）
-const char *const MAZE[3][8] = {
-  {
-    "################",
-    "#S.#.....#.....#",
-    "#..#.###.#.###.#",
-    "#..#.#...#...#.#",
-    "#....#.#####.#.#",
-    "#.####.......#G#",
-    "#..............#",
-    "################"
-  },
-  {
-    "################",
-    "#S....#o#o....##",
-    "#####.#.#.#.#.##",
-    "#...#.#..o#.#.##",
-    "#.###.#####.#.##",
-    "#o..........#G##",
-    "################",
-    "################"
-  },
-  {
-    "################",
-    "#S#o.o.o......##",
-    "#.###.###.###.##",
-    "#...#o.o#.#...##",
-    "###.#####.#.####",
-    "#o........#..G##",
-    "################",
-    "################"
-  }
-};
-const int MAZE_COUNT = 3;
-
-int mazeLevel = 0;               // いま あそんでいる めいろ（0〜2）
-int nextMaze = 0;                // つぎに あそぶ めいろ
-float ballX = 12, ballY = 12;    // ボールの まんなか
+// 画面（よこ128 × たて64）の うえの 9ドットは、時間と のこりの かずを 出します。
+// そのしたの ひろい ばしょに、ボールと アイテムが あります。
+const int FIELD_TOP = 10;        // あそぶ ばしょの うえ
+const int BALL_R = 3;            // ボールの はんけい
+float ballX = 64, ballY = 38;    // ボールの まんなか
 float ballVX = 0, ballVY = 0;
-float startX = 12, startY = 12;
-int falls = 0;                   // あなに おちた かず
+float itemX[20];
+float itemY[20];
+bool itemOn[20];
+int itemLeft = 0;                // まだ のこっている アイテムの かず
 unsigned long playMs = 0;        // あそびはじめた とき
-unsigned long clearMs = 0;       // ゴールまでの 時間
-bool mazeNewBest = false;
-unsigned long mazeBest[3] = {0, 0, 0};
-unsigned long fallMs = 0;        // あなに おちた とき
+unsigned long clearMs = 0;       // ぜんぶ あつめるまでの 時間
+unsigned long pickMs = 0;        // さいごに あつめた とき
+bool collectNewBest = false;
+unsigned long collectBest = 0;
 
-char tileAt(int tx, int ty) {
-  if (tx < 0 || tx >= 16 || ty < 0 || ty >= 8) return '#';
-  return MAZE[mazeLevel][ty][tx];
-}
-
-bool blockedAt(float x, float y) {
-  const float h = 2.2f;          // ボールの はんぶんの 大きさ
-  return tileAt((int)((x - h) / 8), (int)((y - h) / 8)) == '#' ||
-         tileAt((int)((x + h) / 8), (int)((y - h) / 8)) == '#' ||
-         tileAt((int)((x - h) / 8), (int)((y + h) / 8)) == '#' ||
-         tileAt((int)((x + h) / 8), (int)((y + h) / 8)) == '#';
-}
-
-void mazeStart(unsigned long now) {
-  mazeLevel = nextMaze;
-  for (int ty = 0; ty < 8; ty++) {
-    for (int tx = 0; tx < 16; tx++) {
-      if (MAZE[mazeLevel][ty][tx] == 'S') {
-        startX = tx * 8 + 4;
-        startY = ty * 8 + 4;
-      }
-    }
-  }
-  ballX = startX;
-  ballY = startY;
+void collectStart(unsigned long now) {
+  int n = ITEM_COUNT;
+  if (n > 20) n = 20;
+  if (n < 1) n = 1;
+  ballX = 64;
+  ballY = (FIELD_TOP + 64) / 2;
   ballVX = 0;
   ballVY = 0;
-  falls = 0;
-  mazeNewBest = false;
+  for (int i = 0; i < 20; i++) itemOn[i] = false;
+  for (int i = 0; i < n; i++) {
+    // ほかの アイテムや ボールの はじめの いちから、すこし はなして おく
+    for (int tries = 0; tries < 40; tries++) {
+      float x = 8 + random(0, 112);
+      float y = FIELD_TOP + 6 + random(0, 64 - FIELD_TOP - 12);
+      bool ok = (fabsf(x - ballX) > 16 || fabsf(y - ballY) > 12);
+      for (int k = 0; k < i && ok; k++) {
+        if (fabsf(x - itemX[k]) < 10 && fabsf(y - itemY[k]) < 8) ok = false;
+      }
+      itemX[i] = x;
+      itemY[i] = y;
+      if (ok) break;
+    }
+    itemOn[i] = true;
+  }
+  itemLeft = n;
+  collectNewBest = false;
   st = S_READY;
   stateMs = now;
 }
 
-void mazeUpdate(unsigned long now, float dt) {
+void collectUpdate(unsigned long now, float dt) {
   if (st == S_READY) {
     if (now - stateMs >= 1000) {
       st = S_PLAY;
       stateMs = now;
       playMs = now;
+      pickMs = 0;
     }
     return;
   }
@@ -474,89 +443,77 @@ void mazeUpdate(unsigned long now, float dt) {
     return;
   }
   // ころがす
-  ballVX += tiltX * MAZE_ACC * dt;
-  ballVY += tiltY * MAZE_ACC * dt;
-  ballVX -= ballVX * 2.0f * dt;                      // すこし ずつ おそく なる
-  ballVY -= ballVY * 2.0f * dt;
-  ballVX = clampf(ballVX, -MAZE_MAX_SPEED, MAZE_MAX_SPEED);
-  ballVY = clampf(ballVY, -MAZE_MAX_SPEED, MAZE_MAX_SPEED);
-  float nx = ballX + ballVX * dt;
-  if (!blockedAt(nx, ballY)) ballX = nx; else ballVX = -ballVX * 0.3f;
-  float ny = ballY + ballVY * dt;
-  if (!blockedAt(ballX, ny)) ballY = ny; else ballVY = -ballVY * 0.3f;
-
-  int tx = (int)(ballX / 8);
-  int ty = (int)(ballY / 8);
-  char c = tileAt(tx, ty);
-  if (c == 'o') {
-    float dx = ballX - (tx * 8 + 4);
-    float dy = ballY - (ty * 8 + 4);
-    if (dx * dx + dy * dy < 12.0f) {                 // あなに おちた
-      falls++;
-      fallMs = now;
-      ballX = startX;
-      ballY = startY;
-      ballVX = 0;
-      ballVY = 0;
+  ballVX += tiltX * ROLL_ACC * dt;
+  ballVY += tiltY * ROLL_ACC * dt;
+  ballVX -= ballVX * 1.0f * dt;                      // すこし ずつ おそく なる
+  ballVY -= ballVY * 1.0f * dt;
+  ballVX = clampf(ballVX, -ROLL_MAX_SPEED, ROLL_MAX_SPEED);
+  ballVY = clampf(ballVY, -ROLL_MAX_SPEED, ROLL_MAX_SPEED);
+  ballX += ballVX * dt;
+  ballY += ballVY * dt;
+  // かべで はねかえる
+  if (ballX < BALL_R + 1) { ballX = BALL_R + 1; ballVX = fabsf(ballVX) * ROLL_BOUNCE; }
+  if (ballX > 126 - BALL_R) { ballX = 126 - BALL_R; ballVX = -fabsf(ballVX) * ROLL_BOUNCE; }
+  if (ballY < FIELD_TOP + BALL_R + 1) { ballY = FIELD_TOP + BALL_R + 1; ballVY = fabsf(ballVY) * ROLL_BOUNCE; }
+  if (ballY > 62 - BALL_R) { ballY = 62 - BALL_R; ballVY = -fabsf(ballVY) * ROLL_BOUNCE; }
+  // アイテムを あつめる
+  for (int i = 0; i < 20; i++) {
+    if (!itemOn[i]) continue;
+    float dx = ballX - itemX[i];
+    float dy = ballY - itemY[i];
+    if (dx * dx + dy * dy <= (float)(PICK_RADIUS * PICK_RADIUS)) {
+      itemOn[i] = false;
+      itemLeft--;
+      pickMs = now;
     }
-  } else if (c == 'G') {                             // ゴール
+  }
+  if (itemLeft <= 0) {                               // ぜんぶ あつめた
     st = S_RESULT;
     stateMs = now;
     clearMs = now - playMs;
-    if (mazeBest[mazeLevel] == 0 || clearMs < mazeBest[mazeLevel]) {
-      mazeBest[mazeLevel] = clearMs;
-      char key[8];
-      snprintf(key, sizeof(key), "m%d", mazeLevel);
-      prefs.putULong(key, clearMs);
-      mazeNewBest = true;
+    if (collectBest == 0 || clearMs < collectBest) {
+      collectBest = clearMs;
+      prefs.putULong("ab", clearMs);
+      collectNewBest = true;
     }
-    nextMaze = (mazeLevel + 1) % MAZE_COUNT;
-    Serial.printf("めいろ%d ゴール %lu ミリびょう（あな %dかい）\n", mazeLevel + 1, clearMs, falls);
+    Serial.printf("あつめボール %lu ミリびょう\n", clearMs);
   }
 }
 
-void mazeDraw(unsigned long now) {
+void collectDraw(unsigned long now) {
   char line[40];
   if (st == S_RESULT) {
     drawMarkFrame(MARK_TERE, MARK_TERE2, 96, 4, MARK_SCALE, now);
     display.setFont(u8g2_font_b12_t_japanese2);
-    display.drawUTF8(0, 13, "ゴール!");
+    display.drawUTF8(0, 13, "ぜんぶ あつめた!");
     snprintf(line, sizeof(line), "%lu.%luびょう", clearMs / 1000, (clearMs % 1000) / 100);
-    display.drawUTF8(0, 29, line);
-    if (mazeNewBest) {
-      display.drawUTF8(0, 45, "しんきろく!");
+    display.drawUTF8(0, 32, line);
+    if (collectNewBest) {
+      display.drawUTF8(0, 48, "しんきろく!");
     } else {
-      snprintf(line, sizeof(line), "ベスト %lu.%lu", mazeBest[mazeLevel] / 1000, (mazeBest[mazeLevel] % 1000) / 100);
-      display.drawUTF8(0, 45, line);
+      snprintf(line, sizeof(line), "ベスト %lu.%lu", collectBest / 1000, (collectBest % 1000) / 100);
+      display.drawUTF8(0, 48, line);
     }
     display.drawUTF8(0, 62, "ふると もどる");
     return;
   }
-  // めいろ
-  for (int ty = 0; ty < 8; ty++) {
-    for (int tx = 0; tx < 16; tx++) {
-      char c = MAZE[mazeLevel][ty][tx];
-      int px = tx * 8, py = ty * 8;
-      if (c == '#') {
-        display.drawBox(px, py, 8, 8);
-      } else if (c == 'o') {
-        display.drawCircle(px + 4, py + 4, 3, U8G2_DRAW_ALL);
-      } else if (c == 'G') {
-        display.drawFrame(px + 1, py + 1, 6, 6);
-        display.drawPixel(px + 3, py + 3);
-        display.drawPixel(px + 4, py + 4);
-      }
-    }
-  }
-  // ボール
-  display.drawDisc((int)ballX, (int)ballY, 2, U8G2_DRAW_ALL);
-  // うえの かべに、ばんごうと 時間（くろい もじ）
-  display.setDrawColor(0);
+  // うえの 時間と のこりの かず
   display.setFont(u8g2_font_5x7_tr);
   unsigned long t = (st == S_PLAY) ? (now - playMs) : 0;
-  snprintf(line, sizeof(line), "%d/%d  %lu.%lus", mazeLevel + 1, MAZE_COUNT, t / 1000, (t % 1000) / 100);
-  display.drawStr(2, 7, line);
-  display.setDrawColor(1);
+  snprintf(line, sizeof(line), "%lu.%lus", t / 1000, (t % 1000) / 100);
+  display.drawStr(0, 7, line);
+  snprintf(line, sizeof(line), "left %d", itemLeft);
+  display.drawStr(128 - display.getStrWidth(line), 7, line);
+  display.drawFrame(0, FIELD_TOP - 1, 128, 64 - FIELD_TOP + 1);
+  // アイテム（ひし形）
+  for (int i = 0; i < 20; i++) {
+    if (!itemOn[i]) continue;
+    int x = (int)itemX[i], y = (int)itemY[i];
+    display.drawTriangle(x, y - 3, x - 3, y, x + 3, y);
+    display.drawTriangle(x, y + 3, x - 3, y, x + 3, y);
+  }
+  // ボール
+  display.drawDisc((int)ballX, (int)ballY, BALL_R, U8G2_DRAW_ALL);
   if (st == S_READY) {
     display.setDrawColor(0);
     display.drawBox(34, 26, 60, 16);
@@ -761,7 +718,7 @@ void blockDraw(unsigned long now) {
 // =====================================================================
 //  さいしょの 画面
 // =====================================================================
-const char *const MENU_NAME[3] = {"めいろボール", "すいへいき", "ブロックくずし"};
+const char *const MENU_NAME[3] = {"あつめボール", "すいへいき", "ブロックくずし"};
 
 void menuUpdate(unsigned long now) {
   if (now - cursorMs > 400) {
@@ -788,7 +745,7 @@ void enterMode(int m, unsigned long now) {
   mode = m;
   modeMs = now;
   shakeBlockMs = now + 700;
-  if (m == MODE_MAZE) mazeStart(now);
+  if (m == MODE_COLLECT) collectStart(now);
   else if (m == MODE_BLOCK) blockStart(now);
   else if (m == MODE_LEVEL) { st = S_PLAY; stateMs = now; }
 }
@@ -803,8 +760,8 @@ void drawScreen(unsigned long now) {
     display.drawUTF8(0, 61, "たしかめてね");
   } else if (mode == MODE_MENU) {
     menuDraw(now);
-  } else if (mode == MODE_MAZE) {
-    mazeDraw(now);
+  } else if (mode == MODE_COLLECT) {
+    collectDraw(now);
   } else if (mode == MODE_LEVEL) {
     levelDraw(now);
   } else {
@@ -825,9 +782,7 @@ void setup() {
   Serial.printf("MPU6050 %s\n", mpuOk ? "OK" : "みつかりません");
 
   prefs.begin("tilt", false);
-  mazeBest[0] = prefs.getULong("m0", 0);
-  mazeBest[1] = prefs.getULong("m1", 0);
-  mazeBest[2] = prefs.getULong("m2", 0);
+  collectBest = prefs.getULong("ab", 0);
   blockBest = prefs.getInt("bk", 0);
   randomSeed(esp_random() ^ micros());
   lastMs = millis();
@@ -850,8 +805,8 @@ void loop() {
 
   if (mode == MODE_MENU) {
     menuUpdate(now);
-  } else if (mode == MODE_MAZE) {
-    mazeUpdate(now, dt);
+  } else if (mode == MODE_COLLECT) {
+    collectUpdate(now, dt);
   } else if (mode == MODE_LEVEL) {
     if (shakeEdge && now - modeMs >= 1500) enterMode(MODE_MENU, now);
   } else {
