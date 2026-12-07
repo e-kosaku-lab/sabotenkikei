@@ -1,8 +1,8 @@
-// さぼてんきくんの ふみきり（ESP32 + 0.96インチOLED + 赤LED2こ + アンプ・スピーカー）
+// さぼてんきくんの ふみきり（ESP32 + 0.96インチOLED + アンプ・スピーカー）
 //
 // 「さぼてんきけい」の、追加パックの プログラムです。
-// ワイヤーを さわると、ふみきりが「カンカン」と なって、赤いLEDが かわりばんこに 光ります。
-// 画面では しゃだんきが おりて、電車が 通ります。たまに、さぼてんきくんや、
+// ワイヤーを さわると、ふみきりが「カンカン」と なって、画面の 赤い ランプ 2こが かわりばんこに 光り、
+// ボードに ついている 青い LED も、いっしょに 光ります。画面では しゃだんきが おりて、電車が 通ります。たまに、さぼてんきくんや、
 // 0と1で かいた 絵（MY_ART）も 通ります。
 //
 // このプログラムは Wi-Fi / Bluetooth を一切使いません（WiFi.h などを読み込んでいません）。
@@ -11,7 +11,6 @@
 // ボード設定: ツール → ボード → esp32 → 「ESP32 Dev Module」
 //
 // 必要な部品（キットのほかに）:
-//   ・赤LED 2こ（それぞれに 220Ω くらいの 抵抗を つなぐ）
 //   ・アンプ MAX98357A モジュール（I2S）と、スピーカー
 //   ・ワイヤー（さわる場所 用）
 //
@@ -20,8 +19,6 @@
 //   ESP32 GND     → OLED GND
 //   ESP32 GPIO21  → OLED SDA
 //   ESP32 GPIO22  → OLED SCK
-//   ESP32 GPIO16  → 抵抗 → 赤LED（左）の ＋（足の 長い方）。 LEDの − → GND
-//   ESP32 GPIO17  → 抵抗 → 赤LED（右）の ＋（足の 長い方）。 LEDの − → GND
 //   ESP32 GPIO26  → アンプ BCLK
 //   ESP32 GPIO25  → アンプ LRC
 //   ESP32 GPIO18  → アンプ DIN
@@ -58,7 +55,8 @@ const int WALK_SPEED = 45;       // さぼてんきくんや 絵の はやさ
 const int VOLUME = 4000;                  // 音の 大きさ（0〜20000。大きすぎると ひずみます）
 const int BELL_HZ_A = 760;                // 「カン」の 高さ（Hz）。数字が 大きいほど 高い音
 const int BELL_HZ_B = 760;                // もうひとつの 「カン」の 高さ。ちがう数字（たとえば 640）にすると 高い音・低い音の「カン」「コン」に
-const unsigned long LAMP_MS = 600;        // 光る LED が かわる 間かく（ミリ秒）。「カン」も この間かくで 鳴ります
+const unsigned long LAMP_MS = 600;        // 光る ランプが かわる 間かく（ミリ秒）。「カン」も この間かくで 鳴ります
+const bool USE_BOARD_LED = true;          // ボードの 青い LED も 光らせる（true）か、光らせない（false）か
 
 // ---- ③ しゃだんきを かえてみよう ----
 const unsigned long PRE_MS = 1500;        // なりはじめてから しゃだんきが おりはじめるまで
@@ -305,8 +303,7 @@ U8G2_SSD1306_128X64_NONAME_F_HW_I2C display(U8G2_R0, U8X8_PIN_NONE);
 const int MARK_SIZE = 16;
 const int MARK_SCALE = 2;
 
-const int LED_L = 16;
-const int LED_R = 17;
+const int BOARD_LED = 2;      // ボードに ついている 青い LED（GPIO2）。左の ランプが 光る ときに、光ります
 const int I2S_BCLK = 26;
 const int I2S_LRC = 25;
 const int I2S_DIN = 18;
@@ -659,10 +656,8 @@ void setup() {
   display.enableUTF8Print();
   display.setFont(u8g2_font_b12_t_japanese2);
 
-  pinMode(LED_L, OUTPUT);
-  pinMode(LED_R, OUTPUT);
-  digitalWrite(LED_L, LOW);
-  digitalWrite(LED_R, LOW);
+  pinMode(BOARD_LED, OUTPUT);
+  digitalWrite(BOARD_LED, LOW);
 
   display.clearBuffer();
   display.drawUTF8(0, 30, "ふみきり");
@@ -698,17 +693,15 @@ void loop() {
     if (now - stMs >= RAISE_MS) { st = ST_IDLE; stMs = now; }
   }
 
-  // ---- LED と 音（なっている間だけ）----
+  // ---- 青い LED と 音（なっている間だけ）----
   if (st == ST_IDLE) {
-    digitalWrite(LED_L, LOW);
-    digitalWrite(LED_R, LOW);
+    digitalWrite(BOARD_LED, LOW);
     lampPhase = -1;
   } else {
     int phase = ((now - alarmStart) / LAMP_MS) % 2;   // かわりばんこ
     if (phase != lampPhase) {      // 光る ほうが かわった しゅんかんに「カン」と たたく
       lampPhase = phase;
-      digitalWrite(LED_L, phase == 0 ? HIGH : LOW);
-      digitalWrite(LED_R, phase == 1 ? HIGH : LOW);
+      digitalWrite(BOARD_LED, (USE_BOARD_LED && phase == 0) ? HIGH : LOW);
       g_bellHz = (phase == 0) ? BELL_HZ_A : BELL_HZ_B;   // かねを たたく（カーン）
     }
   }
